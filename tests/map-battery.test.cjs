@@ -109,19 +109,90 @@ test('actual sidebar renderer updates the same battery row after new telemetry',
 
 test('actual map marker renders battery and permission-controlled history without reference errors',()=>{
     const source=fs.readFileSync(path.join(__dirname,'../web/js/dashboard-map.js'),'utf8');
-    for(const canHistory of [false,true]){
-        let popup;
+    for(const canHistory of [false,true]) for(const motion of [false,true,'auto']) for(const speed of [0,10]){
+        let popup, signal;
         const marker={bindPopup(html){popup=html;return this},on(){return this}};
-        const ctx={window:{},DeviceSensorDisplay:display,devices:[{id:4,name:'Demo',vehicle_type:'car',config:{sensors:{battery_level:'h02_io8'}}}],
+        const ctx={window:{},DeviceSensorDisplay:display,devices:[{id:4,name:'Demo',protocol:'h02',vehicle_type:'car',custom_attributes:motion===true?{status_display:'motion'}:{},config:{sensors:{battery_level:'h02_io8'}}}],
             VEHICLE_ICONS:{car:{emoji:'🚗'}},markers:{},markerState:{},accuracyCircles:{},
             hasPermission:()=>canHistory,fmtSpeed:String,fmtAlt:String,fmtOdometer:String,
-            _makeMarkerIcon:()=>null,L:{marker:()=>marker},clusterGroup:{addLayer(){}},
+            _makeMarkerIcon:(type,value)=>{signal=value;return null},L:{marker:()=>marker},clusterGroup:{addLayer(){}},
             _updateLiveBreadcrumbTrail(){},refreshClusterIcons(){}};
         vm.createContext(ctx);
         vm.runInContext(source.slice(source.indexOf('const _popupSensorsExpanded'),source.indexOf('/**',source.indexOf('function updateDeviceMarker('))),ctx);
-        ctx.updateDeviceMarker(4,{last_latitude:10,last_longitude:20,last_speed:0,ignition_on:false,sensors:{h02_io8:100}});
-        assert.match(popup,/Battery/);assert.match(popup,/100%/);assert.match(popup,/>OFF</);
+        ctx.updateDeviceMarker(4,{last_latitude:10,last_longitude:20,last_speed:speed,ignition_on:false,sensors:{h02_io8:100,...(motion==='auto'?{h02_message_type:'V1',h02_layout:'sinotrack_v1'}:{})}});
+        assert.match(popup,/Battery/);assert.match(popup,/100%/);
+        if(motion){
+            assert.match(popup,/>Motion</);assert.match(popup,speed>=3?/>Moving</:/>Stopped</);
+            assert.ok(!popup.includes('Ignition'));assert.ok(!popup.includes('>OFF<'));
+            assert.equal(signal,speed>=3);
+        }else{assert.match(popup,/>OFF</);assert.equal(signal,false)}
         assert.equal(popup.includes('openSensorHistoryModal'),canHistory);
         assert.ok(ctx.markers[4]);
     }
+});
+
+test('motion mode is per-device and handles threshold and missing GPS speed',()=>{
+    const d={custom_attributes:{status_display:'motion'},ignition_on:false};
+    for(const speed of [0,2.99,3,40]){
+        const m=display.motionStatus(d,{last_speed:speed,ignition_on:true});
+        assert.equal(m.label,speed>=3?'Moving':'Stopped');
+    }
+    for(const speed of [undefined,null,NaN,Infinity,-1,'20']){
+        assert.equal(display.motionStatus(d,{last_speed:speed}).label,'Unknown');
+    }
+    assert.equal(display.motionStatus({ignition_on:false,last_speed:40}),null);
+});
+
+test('all recognized SinoTrack V1 devices automatically use motion without an override',()=>{
+    const sensors={h02_message_type:'V1',h02_layout:'sinotrack_v1'};
+    for(const id of [1,99]){
+        const d={id,protocol:'h02',custom_attributes:{},sensors,ignition_on:false,last_speed:40};
+        assert.equal(display.motionStatus(d).label,'Moving');
+        assert.equal(display.motionStatus(d,{last_speed:0,sensors}).label,'Stopped');
+        assert.equal(display.motionStatus({...d,custom_attributes:{status_display:'ignition'}}),null);
+        assert.equal(display.motionStatus(d,{last_speed:40,sensors:{h02_message_type:'V1',h02_layout:'legacy_h02'}}),null);
+    }
+    for(const metadata of [{},{h02_message_type:'V1'},
+        {h02_message_type:'V8',h02_layout:'sinotrack_v8'},
+        {h02_message_type:'V4',h02_layout:'sinotrack_v1'}]){
+        assert.equal(display.motionStatus({protocol:'h02',sensors:metadata,last_speed:40}),null);
+    }
+});
+
+test('history uses GPS motion for automatic V1 profiles without rewriting raw ignition',()=>{
+    const source=fs.readFileSync(path.join(__dirname,'../web/js/dashboard-history.js'),'utf8');
+    const start=source.indexOf('function updatePointDetails(');
+    const content={innerHTML:''};
+    const d={id:1,protocol:'h02',sensors:{h02_message_type:'V1',h02_layout:'sinotrack_v1'}};
+    const ctx={DeviceSensorDisplay:display,devices:[d],historyDeviceId:1,document:{getElementById:()=>content},
+        getPinnedHistoryAttrs:()=>[],fmtSpeed:String,fmtAlt:String};
+    vm.createContext(ctx);vm.runInContext(source.slice(start,source.indexOf('\nfunction ',start+1)),ctx);
+    const point={properties:{speed:40,ignition:false,sensors:{}},geometry:{coordinates:[-9,38]}};
+    ctx.updatePointDetails(point);
+    assert.match(content.innerHTML,/>Motion</);assert.match(content.innerHTML,/>Moving</);
+    assert.ok(!content.innerHTML.includes('Ignition'));assert.equal(point.properties.ignition,false);
+    d.custom_attributes={status_display:'ignition'};
+    ctx.updatePointDetails(point);assert.match(content.innerHTML,/>Ignition</);assert.match(content.innerHTML,/>OFF</);
+});
+
+test('sidebar motion overrides ignition but preserves offline and pending states',()=>{
+    const source=fs.readFileSync(path.join(__dirname,'../web/js/dashboard-devices.js'),'utf8');
+    const ctx={DeviceSensorDisplay:display,Date};vm.createContext(ctx);
+    vm.runInContext(source.slice(source.indexOf('function getVehicleStatus('),source.indexOf('function setSortMode(')),ctx);
+    const d={id:4,custom_attributes:{status_display:'motion'},last_update:new Date().toISOString(),last_latitude:10,last_speed:40,ignition_on:false};
+    assert.equal(ctx.getVehicleStatus(d).label,'Moving');
+    assert.equal(ctx.getVehicleStatus({...d,last_speed:0,ignition_on:true}).label,'Stopped');
+    assert.equal(ctx.getVehicleStatus({...d,last_speed:null}).label,'Unknown');
+    assert.equal(ctx.getVehicleStatus({...d,last_update:'2000-01-01T00:00:00Z'}).label,'Offline');
+    assert.equal(ctx.getVehicleStatus({custom_attributes:d.custom_attributes}).label,'Pending');
+    assert.equal(ctx.getVehicleStatus({...d,custom_attributes:{}}).label,'Stopped');
+    const automatic={...d,protocol:'h02',custom_attributes:{},sensors:{h02_message_type:'V1',h02_layout:'sinotrack_v1'}};
+    assert.equal(ctx.getVehicleStatus(automatic).label,'Moving');
+    assert.equal(ctx.getVehicleStatus({...automatic,last_update:'2000-01-01T00:00:00Z'}).label,'Offline');
+    const renderer={...ctx,timeAgo:()=> 'Now',formatDateToLocal:()=> 'Now',_sidebarMaintenanceHtml:()=>'',
+        hasPermission:()=>false,localStorage:{getItem:()=>null},_esc:String};
+    vm.createContext(renderer);
+    vm.runInContext(source.slice(source.indexOf('function getDeviceCardContent('),source.indexOf('function updateSidebarCard(')),renderer);
+    const html=renderer.getDeviceCardContent({...d,name:'Portable',config:{}},'🚗');
+    assert.match(html,/>Moving</);assert.ok(!html.includes('ign-badge'));assert.ok(!html.includes('engine running'));
 });

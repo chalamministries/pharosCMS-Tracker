@@ -3,6 +3,19 @@
     'use strict';
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function source(device) { return device?.config?.sensors?.battery_level || ''; }
+    function motionStatus(device, state = device) {
+        const mode = device?.custom_attributes?.status_display;
+        const sensors = state?.sensors || state?.state?.sensors || device?.sensors || device?.state?.sensors || {};
+        const metadata = sensors.h02_layout ? sensors : device?.sensors || device?.state?.sensors || sensors;
+        const sinotrackV1 = device?.protocol === 'h02' && metadata.h02_message_type === 'V1'
+            && metadata.h02_layout === 'sinotrack_v1';
+        if (mode === 'ignition' || (mode !== 'motion' && !sinotrackV1)) return null;
+        const speed = state?.last_speed ?? state?.speed;
+        const moving = typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 ? speed >= 3 : null;
+        return moving === null ? {label:'Unknown',cls:'pending',key:0,signal:null,color:'#6b7280'}
+            : moving ? {label:'Moving',cls:'moving',key:3,signal:true,color:'#10b981'}
+            : {label:'Stopped',cls:'stopped',key:1,signal:false,color:'#ef4444'};
+    }
     function percentage(value) {
         if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim()))) return null;
         const n = Number(value);
@@ -93,5 +106,5 @@
             </div>`;
         }).join('');
     }
-    root.DeviceSensorDisplay = Object.freeze({source,percentage,settings,populate,populateLabels,readLabels,battery,batteryCard,rows,render});
+    root.DeviceSensorDisplay = Object.freeze({source,motionStatus,percentage,settings,populate,populateLabels,readLabels,battery,batteryCard,rows,render});
 })(window);

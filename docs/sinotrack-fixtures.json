@@ -1,0 +1,120 @@
+{
+  "notes": "Synthetic samples. Expected null means absent/null; never invent zero. speed_kmh is normalized GPS speed.",
+  "fixtures": [
+    {
+      "name": "v1_percentage",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,86#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": 86,
+        "mcc": "310",
+        "mnc": "00",
+        "lac": 101,
+        "cell_id": 202,
+        "ignition": false,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v1_zero",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,0#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": 0,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v1_full",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,100#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": 100,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v1_invalid_percentage",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,101#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": null,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v1_missing_percentage",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": null,
+        "battery_voltage": null,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v1_unknown_long_tail",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,11,17,40,97#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": null,
+        "battery_voltage": null,
+        "satellites": null,
+        "h02_message_type": "V1",
+        "h02_layout": "sinotrack_v1"
+      }
+    },
+    {
+      "name": "v8_percentage",
+      "packet": "*HQ,1234567890,V8,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,11,17,40,97#",
+      "expected": {
+        "message_type": "V8",
+        "speed_kmh": 3.704,
+        "battery_level": 97,
+        "battery_voltage": 4.0,
+        "satellites": 11,
+        "gsm_signal": 17,
+        "ignition": false,
+        "h02_message_type": "V8",
+        "h02_layout": "sinotrack_v8"
+      }
+    },
+    {
+      "name": "v8_short_tail",
+      "packet": "*HQ,1234567890,V8,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,310,00,101,202,11#",
+      "expected": {
+        "message_type": "V8",
+        "speed_kmh": 3.704,
+        "battery_level": null,
+        "satellites": 11,
+        "h02_message_type": "V8",
+        "h02_layout": "sinotrack_v8"
+      }
+    },
+    {
+      "name": "legacy_voltage",
+      "packet": "*HQ,1234567890,V1,202252,A,3800.0000,N,00900.0000,W,2.0,128,281126,FFFFFBFF,0A,3.7,22,15#",
+      "expected": {
+        "message_type": "V1",
+        "speed_kmh": 3.704,
+        "battery_level": null,
+        "battery_voltage": 3.7,
+        "gsm_signal": 22,
+        "altitude": 15.0,
+        "h02_message_type": "V1",
+        "h02_layout": "legacy_h02"
+      }
+    }
+  ]
+}

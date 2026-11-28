@@ -9,7 +9,7 @@ function worker(){
     const ctx={console:{log(){},warn(){}},
         Request:class{constructor(url,options){this.url=url;this.cache=options.cache;}},
         caches:{open:async name=>{cacheName=name;return{add:async req=>requests.push(req)}},
-            keys:async()=>['gps-dashboard-v150','gps-dashboard-v152-sensor-display','routario-map-tiles-v1'],
+            keys:async()=>['gps-dashboard-v150','gps-dashboard-v152-sensor-display','gps-dashboard-v153-motion-display','routario-map-tiles-v1'],
             delete:async key=>deleted.push(key)},
         self:{addEventListener:(name,callback)=>events[name]=callback,skipWaiting:async()=>skipped=true,
             clients:{claim:async()=>claimed=true,matchAll:async()=>[{postMessage:msg=>messages.push(msg)}]}}};
@@ -27,7 +27,7 @@ test('new app shell bypasses stale HTTP cache and includes sensor display helper
 });
 test('activation replaces old shell, preserves map tiles, and notifies open pages',async()=>{
     const w=worker();await w.dispatch('activate');
-    assert.deepEqual(w.deleted,['gps-dashboard-v150']);
+    assert.deepEqual(w.deleted,['gps-dashboard-v150','gps-dashboard-v152-sensor-display','gps-dashboard-v153-motion-display']);
     assert.equal(w.claimed,true);
     assert.equal(w.messages[0].type,'SW_UPDATED');
 });

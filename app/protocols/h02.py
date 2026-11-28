@@ -232,8 +232,9 @@ class H02Decoder(BaseProtocolDecoder):
         msg_type: str = 'V1',
     ) -> Tuple[Optional[NormalizedPosition], int]:
         """
-        V1 / V4 / V8 GPS position report. V8 shares fields 0–11;
-        its extension tail must not be interpreted as the V1 optional sensors.
+        V1 / V4 / V8 GPS position report. SinoTrack V1 uses a network
+        tail (MCC, MNC, LAC, cell ID, battery %); V8 has a longer tail.
+        Neither tail may be interpreted as the legacy optional sensors.
 
         Field layout (0-indexed after splitting on comma):
           0  IMEI
@@ -292,11 +293,19 @@ class H02Decoder(BaseProtocolDecoder):
 
         sensors:  Dict[str, Any] = {}
         ignition: Optional[bool] = None
+        sinotrack_v1 = (
+            msg_type == 'V1' and len(parts) >= 16
+            and re.fullmatch(r'\d{3}', parts[12].strip()) is not None
+            and re.fullmatch(r'\d{1,3}', parts[13].strip()) is not None
+            and all(re.fullmatch(r'\d{1,10}', value.strip()) is not None
+                    and int(value) <= 4294967295 for value in parts[14:16])
+        )
+        sinotrack = msg_type == 'V8' or sinotrack_v1
 
         # Flags / status (field 11)
         if len(parts) > 11 and parts[11].strip():
             status = parts[11].strip()
-            if msg_type == 'V8':
+            if sinotrack:
                 sensors['flags_raw'] = status
                 if re.fullmatch(r'[0-9A-Fa-f]{8}', status):
                     flags = int(status, 16)
@@ -310,21 +319,21 @@ class H02Decoder(BaseProtocolDecoder):
                 ignition = sensors.pop('ignition', None)
 
         # IO status byte (field 12)
-        if msg_type != 'V8' and len(parts) > 12 and parts[12].strip():
+        if not sinotrack and len(parts) > 12 and parts[12].strip():
             try:
                 sensors['io_status'] = int(parts[12].strip(), 16)
             except ValueError:
                 pass
 
         # Battery voltage (field 13)
-        if msg_type != 'V8' and len(parts) > 13 and parts[13].strip():
+        if not sinotrack and len(parts) > 13 and parts[13].strip():
             try:
                 sensors['battery_voltage'] = float(parts[13].strip())
             except ValueError:
                 pass
 
         # GSM signal (field 14)
-        if msg_type != 'V8' and len(parts) > 14 and parts[14].strip():
+        if not sinotrack and len(parts) > 14 and parts[14].strip():
             try:
                 sensors['gsm_signal'] = int(parts[14].strip())
             except ValueError:
@@ -332,16 +341,18 @@ class H02Decoder(BaseProtocolDecoder):
 
         # Altitude in metres (field 15 — present in some firmware variants)
         altitude = 0.0
-        if msg_type != 'V8' and len(parts) > 15 and parts[15].strip():
+        if not sinotrack and len(parts) > 15 and parts[15].strip():
             try:
                 altitude = float(parts[15].strip())
             except ValueError:
                 pass
 
         satellites = None
-        if msg_type == 'V8':
-            # Keep original IO values alongside the confirmed SinoTrack V8
-            # field mapping. Optional invalid values never become fake zero.
+        sensors['h02_message_type'] = msg_type
+        sensors['h02_layout'] = ('sinotrack_v1' if sinotrack_v1 else
+                                 'sinotrack_v8' if msg_type == 'V8' else 'legacy_h02')
+        if sinotrack:
+            # Preserve each variant's IO values; invalid readings stay absent.
             sensors.update({f'h02_io{i}': value.strip() for i, value in enumerate(parts[12:], 1)})
             def number(index, maximum):
                 text = parts[index].strip() if len(parts) > index else ''
@@ -354,12 +365,16 @@ class H02Decoder(BaseProtocolDecoder):
                 value = number(index, maximum)
                 if value is not None:
                     sensors[name] = parts[index].strip() if name in ('mcc','mnc') else value
-            satellites = number(16, 255)
-            signal = number(17, 31)
-            voltage = number(18, 255)
-            battery = number(19, 100)
-            if signal is not None: sensors['gsm_signal'] = signal
-            if voltage is not None: sensors['battery_voltage'] = voltage / 10.0
+            if msg_type == 'V8':
+                satellites = number(16, 255)
+                signal = number(17, 31)
+                voltage = number(18, 255)
+                battery = number(19, 100)
+                if signal is not None: sensors['gsm_signal'] = signal
+                if voltage is not None: sensors['battery_voltage'] = voltage / 10.0
+            else:
+                # Only the confirmed five-IO V1 layout has battery at IO5.
+                battery = number(16, 100) if len(parts) == 17 else None
             if battery is not None: sensors['battery_level'] = battery
             sensors['gps_signal_ok'] = valid_chr == 'A'
 

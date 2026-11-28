@@ -1154,6 +1154,7 @@ function updatePlaybackUI() {
     }
 
     const vehicle = VEHICLE_ICONS[device?.vehicle_type] || VEHICLE_ICONS['other'];
+    const motion = DeviceSensorDisplay.motionStatus(device, p);
     const ignColor = p.ignition === true ? '#10b981' : p.ignition === false ? '#ef4444' : '#6b7280';
 
     let pinnedPopupRows = '';
@@ -1191,7 +1192,7 @@ function updatePlaybackUI() {
                 <span class="vp-label">Driver</span>    <span class="vp-value">${p.driver_name ? `<span style="display:inline-flex;align-items:center;gap:4px;"><img src="${p.driver_avatar_url || '/icons/default-driver.svg'}" style="width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:middle;" onerror="this.src='/icons/default-driver.svg'"><span>${_esc(p.driver_name)}</span></span>` : '—'}</span>
                 <span class="vp-label">Speed</span>     <span class="vp-value">${p.speed != null ? fmtSpeed(p.speed) : '—'}</span>
                 <span class="vp-label">Heading</span>   <span class="vp-value">${p.course != null ? Number(p.course).toFixed(0) + '°' : '—'}</span>
-                <span class="vp-label">Ignition</span>  <span class="vp-value" style="color:${ignColor};font-weight:700;">${p.ignition === true ? 'ON' : p.ignition === false ? 'OFF' : '—'}</span>
+                <span class="vp-label">${motion ? 'Motion' : 'Ignition'}</span>  <span class="vp-value" style="color:${motion ? motion.color : ignColor};font-weight:700;">${motion ? motion.label : p.ignition === true ? 'ON' : p.ignition === false ? 'OFF' : '—'}</span>
                 <span class="vp-label">Satellites</span><span class="vp-value">${p.satellites != null ? p.satellites : '—'}</span>
                 <span class="vp-label">Altitude</span>  <span class="vp-value">${fmtAlt(p.altitude || 0)}</span>
                 <span class="vp-label">Lat/Lng</span>   <span class="vp-value">${position[0].toFixed(5)}, ${position[1].toFixed(5)}</span>
@@ -1252,7 +1253,7 @@ function updatePlaybackUI() {
     }
 
     markers['history_pos'].setLatLng(position).setIcon(L.divIcon({
-        html: getMarkerHtml(device?.vehicle_type, p.ignition, heading),
+        html: getMarkerHtml(device?.vehicle_type, motion ? motion.signal : p.ignition, heading),
         className: 'history-marker',
         iconSize: [32, 32],
         iconAnchor: [16, 16]
@@ -1491,6 +1492,8 @@ function _formatHistoryAttrTime(timeStr) {
 
 function updatePointDetails(feature) {
     const p = feature.properties;
+    const device = devices.find(d => d.id === historyDeviceId);
+    const motion = DeviceSensorDisplay.motionStatus(device, p);
     const content = document.getElementById('pointDetailsContent');
     if (!content) return;
 
@@ -1508,7 +1511,7 @@ function updatePointDetails(feature) {
             ${di('Heading',    p.course     != null ? p.course.toFixed(0) + '°': null)}
             ${di('Altitude',   p.altitude   != null ? fmtAlt(p.altitude)       : null)}
             ${di('Satellites', p.satellites != null ? p.satellites             : null)}
-            ${di('Ignition',   ignVal, ignStyle)}
+            ${di(motion ? 'Motion' : 'Ignition', motion ? motion.label : ignVal, motion ? `color:${motion.color}` : ignStyle)}
         </div>
     `;
 

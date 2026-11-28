@@ -130,6 +130,7 @@ function initMap() {
 
     const savedTile = localStorage.getItem('mapTileLayer') || 'openstreetmap_dark';
     applyTileLayer(savedTile);
+    if (savedTile === 'mapbox_dark') ensureAddressMapboxLayer().catch(() => {});
     populateMapPicker();
     loadOfflineMapLayers();
 
@@ -148,6 +149,7 @@ function initMap() {
         if (devId) {
             delete _popupGridScroll[devId];
             delete _popupSensorsScroll[devId];
+            clearPopupAddress(devId);
         }
         setTimeout(() => { popupWasOpen = false; }, 0);
     });
@@ -202,6 +204,13 @@ function applyTileLayer(tileKey) {
         maxZoom: tile.maxZoom,
         crossOrigin: true
     }).addTo(map);
+    _popupMapboxActive = tileKey === 'mapbox_dark' && !!MAP_TILES.mapbox_dark;
+    if (!_popupMapboxActive) {
+        _popupAddresses.clear();
+        document.querySelectorAll('[id^="popup-address-"]').forEach(element => {
+            element.textContent = 'Reopen this tracker to show its address.';
+        });
+    }
 
     const tileContainer = currentTileLayer.getContainer();
     if (tileContainer) tileContainer.style.filter = tile.cssFilter || '';
@@ -294,6 +303,73 @@ function closePicker(e) {
 const _popupSensorsExpanded = new Set();
 const _popupGridScroll = window._popupGridScroll = {};
 const _popupSensorsScroll = window._popupSensorsScroll = {};
+const _popupAddresses = new Map();
+let _popupMapboxActive = false;
+
+async function ensureAddressMapboxLayer() {
+    if (!MAP_TILES.mapbox_dark) {
+        const response = await apiFetch(`${API_BASE}/geocoding/mapbox`);
+        const data = await response.json();
+        if (!response.ok || !data.public_token?.startsWith('pk.')) {
+            throw new Error(data.detail || 'Mapbox is not configured.');
+        }
+        MAP_TILES.mapbox_dark = {
+            label:'Mapbox Dark',
+            url:`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}?access_token=${encodeURIComponent(data.public_token)}`,
+            attribution:'<a href="https://www.mapbox.com/about/maps/">© Mapbox</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+            maxZoom:22
+        };
+        populateMapPicker();
+    }
+    if (!_popupMapboxActive) applyTileLayer('mapbox_dark');
+}
+
+function clearPopupAddress(deviceId) {
+    _popupAddresses.delete(deviceId);
+}
+
+function popupAddressHtml(deviceId, latitude, longitude) {
+    const key = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+    const entry = _popupAddresses.get(deviceId);
+    if (entry?.key !== key && entry?.transient) _popupAddresses.delete(deviceId);
+    if (entry?.key === key && entry.status === 'loading') return 'Looking up address…';
+    if (entry?.key === key && entry.status === 'ready' && _popupMapboxActive) {
+        return `${_esc(entry.address)}<small style="display:block;color:var(--text-muted);">${_esc(entry.attribution || '')}</small>`;
+    }
+    const error = entry?.key === key && entry.status === 'error' ? `${_esc(entry.error)}<br>` : '';
+    const label = error ? 'Try again' : 'Show address';
+    return `${error}<button type="button" onclick="event.stopPropagation(); showTrackerAddress(${deviceId},${latitude},${longitude})" style="border:0;background:none;color:var(--accent-primary);font:inherit;text-decoration:underline;cursor:pointer;padding:0;">${label}</button>`;
+}
+
+async function showTrackerAddress(deviceId, latitude, longitude) {
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    const key = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+    const previous = _popupAddresses.get(deviceId);
+    if (previous?.key === key && ['loading', 'ready'].includes(previous.status)) return;
+    const entry = {key, status:'loading'};
+    _popupAddresses.set(deviceId, entry);
+    const render = () => {
+        const element = document.getElementById(`popup-address-${deviceId}`);
+        if (element?.dataset.locationKey === key) element.innerHTML = popupAddressHtml(deviceId, latitude, longitude);
+    };
+    render();
+    try {
+        await ensureAddressMapboxLayer();
+        const response = await apiFetch(`${API_BASE}/devices/${deviceId}/address`, {
+            method:'POST', body:JSON.stringify({latitude, longitude})
+        });
+        const data = await response.json();
+        if (!response.ok || typeof data.address !== 'string' || !data.address.trim()) {
+            throw new Error(typeof data.detail === 'string' ? data.detail : 'Address lookup failed. Please try again.');
+        }
+        Object.assign(entry, {status:'ready', address:data.address, attribution:data.attribution, transient:true});
+    } catch (error) {
+        Object.assign(entry, {status:'error', error:error.message || 'Address lookup failed. Please try again.'});
+    }
+    // Live telemetry may have moved the popup while the request was pending.
+    if (_popupAddresses.get(deviceId) === entry) render();
+}
+window.showTrackerAddress = showTrackerAddress;
 
 function togglePopupSensors(btn, deviceId) {
     const panel = btn.parentElement?.querySelector('.vp-sensor-panel');
@@ -331,6 +407,8 @@ function updateDeviceMarker(deviceId, state) {
     const toLng  = state.last_longitude;
     const toHead = state.last_course ?? null;
     const deviceName = device ? device.name : 'Unknown Device';
+    const motion = DeviceSensorDisplay.motionStatus(device, state);
+    const markerSignal = motion ? motion.signal : state.ignition_on;
 
     const ignitionColor = state.ignition_on === true  ? '#10b981'
                         : state.ignition_on === false ? '#ef4444'
@@ -410,12 +488,13 @@ function updateDeviceMarker(deviceId, state) {
                 <span class="vp-name">${deviceName}</span>
             </div>
             <div class="vp-grid" onscroll="_popupGridScroll[${deviceId}] = this.scrollTop">
-                ${state.ignition_on != null ? `<span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'ignition', 'Ignition')" title="Click to view Ignition history"` : ''}>Ignition</span>   <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'ignition', 'Ignition')" title="Click to view Ignition history"` : ''} style="color:${ignitionColor};font-weight:700;">${ignitionText}</span>` : ''}
+                ${motion ? `<span class="vp-label" title="Based on last reported GPS speed; not engine ignition">Motion</span><span class="vp-value" style="color:${motion.color};font-weight:700;">${motion.label}</span>` : state.ignition_on != null ? `<span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'ignition', 'Ignition')" title="Click to view Ignition history"` : ''}>Ignition</span>   <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'ignition', 'Ignition')" title="Click to view Ignition history"` : ''} style="color:${ignitionColor};font-weight:700;">${ignitionText}</span>` : ''}
                 ${lastGpsTimeStr !== '—'     ? `<span class="vp-label">Last GPS</span>   <span class="vp-value vp-mono" style="font-size:0.72rem;">${lastGpsTimeStr}</span>` : ''}
                 ${state.last_speed != null   ? `<span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'speed', 'Speed')" title="Click to view Speed history"` : ''}>Speed</span>      <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'speed', 'Speed')" title="Click to view Speed history"` : ''}>${fmtSpeed(state.last_speed)}</span>` : ''}
                 ${satellites !== '—'         ? `<span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'satellites', 'Satellites')" title="Click to view Satellites history"` : ''}>Satellites</span> <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'satellites', 'Satellites')" title="Click to view Satellites history"` : ''}>${satellites}</span>` : ''}
                 <span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'altitude', 'Altitude')" title="Click to view Altitude history"` : ''}>Altitude</span>   <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'altitude', 'Altitude')" title="Click to view Altitude history"` : ''}>${fmtAlt(altitude)}</span>
                 <span class="vp-label ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'odometer', 'Odometer')" title="Click to view Odometer history"` : ''}>Odometer</span>   <span class="vp-value ${canViewHist ? 'vp-clickable' : ''}" ${canViewHist ? `onclick="openSensorHistoryModal(${deviceId}, 'odometer', 'Odometer')" title="Click to view Odometer history"` : ''}>${fmtOdometer(state.total_odometer || 0)}</span>
+                <span class="vp-label">Address</span><span class="vp-value" id="popup-address-${deviceId}" data-location-key="${toLat.toFixed(5)},${toLng.toFixed(5)}" aria-live="polite" style="white-space:normal;overflow-wrap:anywhere;">${popupAddressHtml(deviceId, toLat, toLng)}</span>
             </div>
             ${sensorRows ? `
             <div style="border-top:1px solid var(--border-color);">
@@ -437,7 +516,7 @@ function updateDeviceMarker(deviceId, state) {
 
     if (!markers[deviceId]) {
         markers[deviceId] = L.marker([toLat, toLng], {
-            icon: _makeMarkerIcon(device?.vehicle_type, state.ignition_on, toHead)
+            icon: _makeMarkerIcon(device?.vehicle_type, markerSignal, toHead)
         })
             .bindPopup(popupContent, {
                 autoPan: false
@@ -473,8 +552,8 @@ function updateDeviceMarker(deviceId, state) {
             markers[deviceId].setPopupContent(popupContent);
         }
 
-        if (device && device.ignition_on !== state.ignition_on) {
-            markers[deviceId].setIcon(_makeMarkerIcon(device?.vehicle_type, state.ignition_on, toHead));
+        if (motion || (device && device.ignition_on !== state.ignition_on)) {
+            markers[deviceId].setIcon(_makeMarkerIcon(device?.vehicle_type, markerSignal, toHead));
         }
 
         const prev = markerState[deviceId] || { lat: toLat, lng: toLng, heading: toHead, animFrame: null };
@@ -754,10 +833,11 @@ function restoreMarkerRotation(deviceId) {
     const marker = markers[deviceId];
     const device = devices.find(d => d.id === deviceId);
     if (!saved || !marker) return;
+    const motion = DeviceSensorDisplay.motionStatus(device);
 
     marker.setIcon(_makeMarkerIcon(
         device?.vehicle_type,
-        device?.ignition_on,
+        motion ? motion.signal : device?.ignition_on,
         saved.heading
     ));
 }

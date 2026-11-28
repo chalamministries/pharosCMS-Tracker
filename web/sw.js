@@ -4,7 +4,7 @@
  * Place this file at: /web/sw.js  (root of your web directory)
  */
 
-const CACHE_NAME = 'gps-dashboard-v152-sensor-display';
+const CACHE_NAME = 'gps-dashboard-v156-popup-address-click';
 const TILE_CACHE_NAME = 'routario-map-tiles-v1';
 const MAX_CACHED_TILES = 1500;
 let tileInsertCount = 0;
@@ -68,6 +68,7 @@ function isMapTileRequest(request, url) {
     host.endsWith('arcgisonline.com') ||
     host.endsWith('opentopomap.org') ||
     host.endsWith('openseamap.org') ||
+    (host === 'api.mapbox.com' && url.pathname.startsWith('/styles/v1/')) ||
     (host.endsWith('google.com') && url.pathname.includes('/vt/'))
   ) {
     return true;

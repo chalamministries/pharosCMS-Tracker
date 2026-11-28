@@ -265,6 +265,7 @@ function getDeviceCardContent(device, icon) {
 
     const ignitionOn  = device.ignition_on === true;
     const ignitionOff = device.ignition_on === false;
+    const motion = DeviceSensorDisplay.motionStatus(device);
 
     // Tooltip text for ignition badge
     const ignTooltip = ignitionOn
@@ -273,14 +274,14 @@ function getDeviceCardContent(device, icon) {
 
     // Tooltip text for status badge
     const statusTooltipMap = {
-        moving:  'Vehicle is moving',
+        moving:  motion ? 'Moving at last GPS report; engine status is unavailable' : 'Vehicle is moving',
         idle:    'Engine on but not moving',
-        stopped: 'Engine off, vehicle parked',
+        stopped: motion ? 'Stopped at last GPS report; engine status is unavailable' : 'Engine off, vehicle parked',
         offline: `No data received for over ${device.config?.offline_timeout_hours ?? 24}h`,
     };
     const statusTooltip = statusTooltipMap[vs.cls] || vs.label;
 
-    const ignBadge = ignitionOn
+    const ignBadge = motion ? '' : ignitionOn
         ? `<span class="ign-badge on" title="${ignTooltip}">ON</span>`
         : ignitionOff
         ? `<span class="ign-badge off" title="${ignTooltip}">OFF</span>`
@@ -373,9 +374,9 @@ function updateSidebarTimes() {
             statusEl.className    = `device-status ${vs.cls}`;
 
             const statusTooltipMap = {
-                moving:  'Vehicle is moving',
+                moving:  DeviceSensorDisplay.motionStatus(device) ? 'Moving at last GPS report; engine status is unavailable' : 'Vehicle is moving',
                 idle:    'Engine on but not moving',
-                stopped: 'Engine off, vehicle parked',
+                stopped: DeviceSensorDisplay.motionStatus(device) ? 'Stopped at last GPS report; engine status is unavailable' : 'Engine off, vehicle parked',
                 offline: `No data received for over ${device.config?.offline_timeout_hours ?? 24}h`,
             };
             statusEl.title = statusTooltipMap[vs.cls] || vs.label;
@@ -463,6 +464,8 @@ function getVehicleStatus(device) {
         return { label: 'Offline', cls: 'offline', key: 0 };
     }
 
+    const motion = DeviceSensorDisplay.motionStatus(device);
+    if (motion) return motion;
     if (device.ignition_on === false) return { label: 'Stopped', cls: 'stopped', key: 1 };
     if ((device.last_speed || 0) >= 3) return { label: 'Moving',  cls: 'moving',  key: 3 };
     if (device.ignition_on === true)   return { label: 'Idling',  cls: 'idle',    key: 2 };

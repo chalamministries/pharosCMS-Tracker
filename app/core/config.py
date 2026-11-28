@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     geocoding_enabled: bool = True
     geocoding_provider: str = "nominatim"  # nominatim, google, mapbox
     geocoding_api_key: Optional[str] = None
+    mapbox_access_token: Optional[str] = None
     
     # AI & LLM Integration
     llm_enabled: bool = False
@@ -415,6 +416,7 @@ SYSTEM_SETTINGS_METADATA = {
     # Maps, Geocoding & Routing
     "geocoding_enabled": {"type": "bool", "category": "Maps, Geocoding & Routing", "label": "Geocoding Enabled", "description": "Enable reverse geocoding on incoming GPS coordinates (Nominatim)", "secret": False},
     "geocoding_provider": {"type": "str", "category": "Maps, Geocoding & Routing", "label": "Geocoding Provider", "description": "Reverse geocoding provider (Nominatim supported)", "secret": False, "readonly": True},
+    "mapbox_access_token": {"type": "str", "category": "Maps, Geocoding & Routing", "label": "Mapbox public access token", "description": "A pk. token for Mapbox maps and click-only address lookup. Does not enable automatic geocoding.", "secret": True},
     "valhalla_enabled": {"type": "bool", "category": "Maps, Geocoding & Routing", "label": "Valhalla Enabled", "description": "Enable Valhalla road-snapping & speed limits engine", "secret": False},
     "valhalla_url": {"type": "str", "category": "Maps, Geocoding & Routing", "label": "Valhalla Service URL", "description": "URL of the Valhalla routing service (e.g. http://localhost:8002)", "secret": False},
 
