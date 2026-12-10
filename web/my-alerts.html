@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Alerts - Routario</title>
+    <link rel="icon" href="/icons/favicon.ico">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
+    <link rel="stylesheet" href="css/user-settings.css">
+    <link rel="stylesheet" href="css/my-alerts.css">
+    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');</script>
+    <script src="js/settings-nav.js"></script>
+</head>
+<body>
+<main class="container personal-alerts">
+    <header class="alerts-intro">
+        <h1>My Alerts</h1>
+        <p>Choose when to hear from your trackers. These alerts notify only you.</p>
+    </header>
+    <div id="alertStatus" role="status" aria-live="polite"></div>
+    <section class="alert-card tracker-picker">
+        <label for="alertDevice">Tracker</label>
+        <select id="alertDevice" class="form-input" disabled><option>Loading trackers…</option></select>
+        <p id="deliveryHelp" class="form-help"></p>
+        <button id="enableBrowserPush" type="button" class="btn btn-secondary">Enable browser push</button>
+    </section>
+    <div class="alerts-columns">
+        <section class="alert-card">
+            <h2 id="alertFormTitle">Create an alert</h2>
+            <form id="personalAlertForm">
+                <fieldset id="ruleFields" disabled>
+                    <label for="ruleName">Alert name</label>
+                    <input id="ruleName" class="form-input" maxlength="80" required placeholder="e.g. Arriving at the office">
+                    <label for="ruleType">Alert condition</label>
+                    <select id="ruleType" class="form-input" required></select>
+                    <p id="ruleDescription" class="form-help"></p>
+                    <div id="ruleParams"></div>
+                    <div class="delivery-options">
+                        <span>Notify me by</span>
+                        <label><input id="rulePush" type="checkbox" checked> Push</label>
+                        <label><input id="ruleEmail" type="checkbox"> Email</label>
+                    </div>
+                    <label class="enabled-option"><input id="ruleEnabled" type="checkbox" checked> Alert enabled</label>
+                    <div class="rule-actions">
+                        <button id="savePersonalAlert" class="btn btn-primary" type="submit">Save alert</button>
+                        <button id="cancelPersonalEdit" class="btn btn-secondary" type="button" hidden>Cancel edit</button>
+                    </div>
+                </fieldset>
+            </form>
+        </section>
+        <section class="alert-card">
+            <h2>Your alerts for this tracker</h2>
+            <div id="personalRules" aria-live="polite"><p class="form-help">Choose a tracker to get started.</p></div>
+        </section>
+    </div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/app-lock.js"></script>
+<script src="js/pwa.js"></script>
+<script src="js/my-alerts.js?v=personal-alerts-3"></script>
+</body>
+</html>

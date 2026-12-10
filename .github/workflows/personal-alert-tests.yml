@@ -1,0 +1,11 @@
+name: Personal alert tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  personal-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t routario-personal-alert-tests .
+      - run: docker run --rm --network none --entrypoint python -e PYTHONPATH=/app/app -v "$PWD/tests:/app/tests:ro" routario-personal-alert-tests /app/tests/test_personal_alerts.py -v

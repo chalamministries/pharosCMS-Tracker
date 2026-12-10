@@ -14,8 +14,9 @@
     const isReports   = path.includes('reports');
     const isDevices   = path.includes('device-management') || (isManagement && !isCompanies && !isDrivers && !isUsers);
     const isSettings  = path.includes('user-settings');
+    const isMyAlerts = path.includes('my-alerts');
 
-    const pageTitle = isManagement ? 'Management'
+    const pageTitle = isMyAlerts ? 'My Alerts' : isManagement ? 'Management'
                     : isReports ? 'Fleet Reports'
                     : isSettings ? 'User Settings'
                     : 'Management';
@@ -493,6 +494,7 @@
                        </a>`
                     : ''}
 
+                <a href="my-alerts.html" class="header-menu-item${isMyAlerts ? ' active-page' : ''}"><span>My Alerts</span>${chevron}</a>
                 <a href="user-settings.html" class="header-menu-item${isSettings ? ' active-page' : ''}">
                     <span class="header-menu-item-icon">
                         <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"

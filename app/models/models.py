@@ -214,6 +214,22 @@ class Device(Base):
             return None
 
 
+class UserAlertRule(Base):
+    __tablename__ = 'user_alert_rules'
+    __table_args__ = (Index('ix_user_alert_rules_device_user', 'device_id', 'user_id'),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    device_id: Mapped[int] = mapped_column(Integer, ForeignKey('devices.id', ondelete='CASCADE'), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    alert_key: Mapped[str] = mapped_column(String(60), nullable=False)
+    params: Mapped[Dict] = mapped_column(JsonType, default={})
+    send_push: Mapped[bool] = mapped_column(Boolean, default=True)
+    send_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class SimCard(Base):
     __tablename__ = 'sim_cards'
 

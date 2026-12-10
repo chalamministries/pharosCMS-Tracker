@@ -4,7 +4,7 @@
  * Place this file at: /web/sw.js  (root of your web directory)
  */
 
-const CACHE_NAME = 'gps-dashboard-v157-raw-tracker-traffic';
+const CACHE_NAME = 'gps-dashboard-v160-personal-alerts';
 const TILE_CACHE_NAME = 'routario-map-tiles-v1';
 const MAX_CACHED_TILES = 1500;
 let tileInsertCount = 0;
@@ -18,6 +18,9 @@ const STATIC_ASSETS = [
   '/management.html',
   '/reports.html',
   '/user-settings.html',
+  '/my-alerts.html',
+  '/css/my-alerts.css',
+  '/js/my-alerts.js',
   '/css/tables.css',
   '/css/dashboard.css',
   '/css/device-management.css',

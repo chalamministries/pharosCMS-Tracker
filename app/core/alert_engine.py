@@ -18,6 +18,7 @@ from models.schemas import AlertCreate, AlertType, Severity, NormalizedPosition
 from core.database import get_db
 from core.runtime_health import mark_task_error, mark_task_success
 from alerts import ALERT_REGISTRY
+from core.personal_alerts import evaluate_personal_alerts
 from core.push_notifications import get_push_service
 from notifications import get_channel
 
@@ -141,6 +142,8 @@ class AlertEngine:
                         r.setdefault('notify_user_ids', notify_ids)
                 alerts.extend(results)
 
+            alerts.extend(await evaluate_personal_alerts(get_db(), device, state, position))
+
             if state.alert_states is not None:
                 db = get_db()
                 await db.update_device_alert_state(device.id, state.alert_states)
@@ -178,6 +181,8 @@ class AlertEngine:
         Handles database creation, real-time broadcasting, and external notifications.
         Ensures WebSocket broadcast only happens ONCE per alert event.
         """
+        if alert_data.get("personal_alert"):
+            users = await get_db().get_users_by_ids(alert_data["notify_user_ids"])
         action_cmd = alert_data.get("action_command")
         if action_cmd and action_cmd != "disabled":
             action_payload = alert_data.get("action_command_payload")
@@ -510,6 +515,9 @@ class AlertEngine:
             else:
                 active_channels = []
 
+            if alert_data.get("personal_alert"):
+                active_channels = []
+
             # 3. Dispatch each URL to the matching channel handler
             if active_channels:
                 rule_title = alert_data.get('alert_metadata', {}).get('rule_name')
@@ -749,7 +757,7 @@ class AlertEngine:
                         channel_status.append({"name": "VoIP Call", "status": "failed", "error": str(e)})
 
             # 7. Alert webhooks
-            wh_status = await self._send_alert_webhooks(user, device, alert_data)
+            wh_status = None if alert_data.get('personal_alert') else await self._send_alert_webhooks(user, device, alert_data)
             if wh_status is not None:
                 channel_status.append({"name": "Webhooks", "status": "sent" if wh_status else "failed"})
 
@@ -810,6 +818,10 @@ async def periodic_alert_task():
             db = get_db()
             devices = await db.get_all_active_devices_with_state()
             for device, state in devices:
+                personal = await evaluate_personal_alerts(db, device, state)
+                await db.update_device_alert_state(device.id, state.alert_states)
+                for result in personal:
+                    await engine._dispatch_alert(device.users, device, result)
                 for alert_key, alert_cls in ALERT_REGISTRY.items():
                     if not hasattr(alert_cls, 'check_device'):
                         continue
