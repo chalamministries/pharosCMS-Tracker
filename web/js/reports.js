@@ -28,6 +28,7 @@ let _healthSort          = { col: 'name', dir: 'asc' };
 let _runtimeLogRows      = [];
 let _runtimeLogCounts    = {};
 let _runtimeLogLevelFilter = '';
+let _runtimeRawTrafficOnly = false;
 let _runtimeLogGroupDuplicates = localStorage.getItem('runtime_log_group_duplicates') !== null
     ? localStorage.getItem('runtime_log_group_duplicates') === 'true'
     : true;
@@ -3717,6 +3718,7 @@ async function fetchRuntimeLogDebugMode() {
             const data = await res.json();
             _runtimeLogDebugMode = !!data.enabled;
             if (_activeTab === 'logs') _injectNavScheduleAction();
+            updateRuntimeRawCaptureStatus();
         }
     } catch (e) {
         console.warn('Failed to fetch debug mode status', e);
@@ -3902,13 +3904,31 @@ async function clearRuntimeLogs() {
     }
 }
 
+function toggleRuntimeRawTraffic() {
+    _runtimeRawTrafficOnly = !_runtimeRawTrafficOnly;
+    _runtimeLogLevelFilter = '';
+    renderRuntimeLogs();
+}
+
+function updateRuntimeRawCaptureStatus() {
+    const filter = document.getElementById('runtimeRawTrafficButton');
+    if (filter) filter.setAttribute('aria-pressed', String(_runtimeRawTrafficOnly));
+    const button = document.getElementById('runtimeRawCaptureButton');
+    if (button) button.textContent = _runtimeLogDebugMode ? 'Stop capture' : 'Start capture';
+    const status = document.getElementById('runtimeRawCaptureStatus');
+    if (status) status.textContent = (_runtimeLogDebugMode ? 'Capture on (Debug Mode). ' : 'Capture off. ')
+        + 'Incoming TCP chunks and UDP datagrams; up to 4 KB each. Recent traffic is kept in memory only. Search by tracker ID or IP.';
+}
+
 function renderRuntimeLogs() {
+    updateRuntimeRawCaptureStatus();
     renderRuntimeLogSummary();
     const body = document.getElementById('runtimeLogTableBody');
     if (!body) return;
     const q = (document.getElementById('runtimeLogSearch')?.value || '').toLowerCase().trim();
     const level = _runtimeLogLevelFilter;
     const filtered = _runtimeLogRows
+        .filter(row => !_runtimeRawTrafficOnly || row.logger === 'tracker.raw')
         .filter(row => !level || row.level === level)
         .filter(row => {
             if (!q) return true;
@@ -3918,7 +3938,7 @@ function renderRuntimeLogs() {
 
     const countEl = document.getElementById('runtimeLogCount');
 
-    if (!_runtimeLogGroupDuplicates) {
+    if (_runtimeRawTrafficOnly || !_runtimeLogGroupDuplicates) {
         const rows = filtered.slice().reverse();
         if (countEl) {
             const levelLabel = _runtimeLogLevelLabel(level);

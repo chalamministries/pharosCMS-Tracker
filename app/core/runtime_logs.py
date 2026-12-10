@@ -188,3 +188,35 @@ def set_debug_mode(enabled: bool) -> bool:
         if isinstance(handler, RuntimeLogHandler):
             handler.setLevel(level)
     return is_debug_mode()
+
+
+async def record_tracker_traffic(protocol: str, transport: str, data: bytes,
+                                 peer: tuple, imei: str | None = None) -> None:
+    """Admin debug view of received bytes, before decoding; never a file log."""
+    if not data or not is_debug_mode():
+        return
+    try:
+        sample = data[:4096]
+        truncated = len(sample) < len(data)
+        traffic = {
+            "protocol": protocol, "transport": transport, "imei": imei,
+            "peer": f"{peer[0]}:{peer[1]}", "bytes": len(data),
+            "captured_bytes": len(sample), "truncated": truncated,
+            "text": repr(sample.decode("ascii", errors="backslashreplace")),
+            "hex": sample.hex(" "),
+        }
+        suffix = f" (first {len(sample)} bytes; truncated)" if truncated else ""
+        await runtime_log_buffer.append({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": "debug", "logger": "tracker.raw", "module": "gateway",
+            "function": "receive", "line": None, "exception": None,
+            "message": (
+                f"{protocol.upper()} {transport.upper()} RX | peer={traffic['peer']} | "
+                f"device={imei or 'unidentified'} | {len(data)} bytes{suffix}\n"
+                f"Text: {traffic['text']}\nHex: {traffic['hex']}"
+            ),
+            "tracker_traffic": traffic,
+        })
+    except Exception:
+        # A diagnostics failure must never interrupt device ingestion.
+        pass

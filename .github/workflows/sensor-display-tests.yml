@@ -10,9 +10,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/map-battery.test.cjs tests/sensor-cache.test.cjs
+      - run: node --test tests/map-battery.test.cjs tests/sensor-cache.test.cjs tests/raw-traffic.test.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install pydantic==2.12.5
       - run: python -m unittest discover -s tests -p 'test_sensor_labels.py' -v
+      - run: python -m unittest discover -s tests -p 'test_raw_traffic.py' -v

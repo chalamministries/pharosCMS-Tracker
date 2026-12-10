@@ -1648,6 +1648,11 @@
 
     <div id="panelLogs" style="display:none;">
         <div class="log-summary" id="runtimeLogSummary"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <button type="button" id="runtimeRawTrafficButton" class="btn btn-secondary" aria-pressed="false" onclick="toggleRuntimeRawTraffic()">Raw tracker traffic</button>
+            <button type="button" id="runtimeRawCaptureButton" class="btn btn-secondary" onclick="toggleRuntimeLogDebugMode()">Start capture</button>
+            <span id="runtimeRawCaptureStatus" role="status" style="color:var(--text-muted);font-size:0.85rem;"></span>
+        </div>
         <div class="devices-search-bar">
             <div class="search-input-wrap">
                 <span class="search-icon"><i class="mdi mdi-magnify"></i></span>
