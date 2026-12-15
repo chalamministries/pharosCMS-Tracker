@@ -116,7 +116,7 @@ async function loadAvailableCommands() {
             const standardCmds = availableCommands.filter(cmd => cmd !== 'custom' && !cmd.startsWith('saved:'));
             if (standardCmds.length > 0) {
                 const stdGroup = document.createElement('optgroup');
-                stdGroup.label = 'Flespi Device Settings & Commands';
+                stdGroup.label = data.protocol === 'h02' ? 'H02 Tracker Commands' : 'Device Settings & Commands';
                 standardCmds.forEach(cmd => {
                     const opt = document.createElement('option');
                     opt.value = cmd;
@@ -125,7 +125,7 @@ async function loadAvailableCommands() {
                         const labelText = rawName.charAt(0).toUpperCase() + rawName.slice(1).replace(/_/g, ' ');
                         opt.textContent = `${labelText}`;
                     } else {
-                        opt.textContent = `${cmd.charAt(0).toUpperCase() + cmd.slice(1).replace(/_/g, ' ')}`;
+                        opt.textContent = commandInfo[cmd]?.label || `${cmd.charAt(0).toUpperCase() + cmd.slice(1).replace(/_/g, ' ')}`;
                     }
                     stdGroup.appendChild(opt);
                 });
@@ -255,11 +255,16 @@ function onCommandSelect() {
                         input = document.createElement('input');
                         input.className = 'form-input dynamic-cmd-field';
                         input.type = field.type === 'number' ? 'number' : 'text';
+                        if (field.type === 'number') input.step = 'any';
+                        for (const attr of ['min', 'max', 'step']) {
+                            if (field[attr] !== undefined) input[attr] = field[attr];
+                        }
                         if (field.placeholder) input.placeholder = field.placeholder;
                         if (field.default !== undefined && field.default !== null) {
                             input.value = (typeof field.default === 'object') ? JSON.stringify(field.default) : field.default;
                         }
                     }
+                    input.required = Boolean(field.required);
                     input.dataset.key = field.key;
                     input.dataset.required = field.required ? 'true' : 'false';
 
@@ -305,7 +310,9 @@ function _buildPayloadForSelectedCommand(commandType) {
         const payloadObj = {};
         const inputs = document.querySelectorAll('.dynamic-cmd-field');
         let missingRequired = false;
+        let invalidField = false;
         inputs.forEach(input => {
+            if (!input.checkValidity()) invalidField = true;
             const key = input.dataset.key;
             let val = input.value;
             if (input.dataset.required === 'true' && (val === undefined || val === null || String(val).trim() === '')) {
@@ -318,6 +325,10 @@ function _buildPayloadForSelectedCommand(commandType) {
         });
         if (missingRequired) {
             showAlert('Please fill in all required command fields', 'warning');
+            return null;
+        }
+        if (invalidField) {
+            showAlert('Check command fields for invalid values', 'warning');
             return null;
         }
         return JSON.stringify(payloadObj);

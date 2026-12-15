@@ -195,6 +195,45 @@ async function initDeviceSection() {
         ...(canManageUsr ? [loadAllUsers()] : []),
     ]);
     populateAddAlertDropdown();
+    await openDeviceActionFromUrl();
+}
+
+async function openDeviceActionFromUrl() {
+    const url = new URL(window.location.href);
+    const action = url.searchParams.get('action');
+    if (!['rename', 'commands'].includes(action)) return;
+    const id = Number(url.searchParams.get('device'));
+    url.searchParams.delete('device');
+    url.searchParams.delete('action');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    const device = Number.isSafeInteger(id) && id > 0 ? devices.find(d => d.id === id) : null;
+    if (!device) {
+        showAlert('This device is not available to your account.', 'warning');
+        return;
+    }
+    if (!hasPermission('view_devices') || !hasPermission(action === 'rename' ? 'edit_devices' : 'send_commands')) {
+        showAlert('You do not have permission for this device action.', 'warning');
+        return;
+    }
+    if (action === 'commands') {
+        if (device.is_active === false) {
+            showAlert('Commands cannot be sent to a disabled device.', 'warning');
+            return;
+        }
+        const support = await fetchDeviceCommandSupport(device.id);
+        if (!support.supports_commands) {
+            showAlert('This tracker protocol does not support commands.', 'warning');
+            return;
+        }
+        device.supports_commands = true;
+        openCommandModal(device.id);
+    } else {
+        openDeviceModal(device.id, 'general');
+        requestAnimationFrame(() => {
+            document.getElementById('deviceName')?.focus();
+            document.getElementById('deviceName')?.select();
+        });
+    }
 }
 
 // ── API Loaders ───────────────────────────────────────────────────

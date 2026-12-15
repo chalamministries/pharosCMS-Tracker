@@ -12,6 +12,7 @@ Protocol reference:
 import logging
 import math
 import re
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -107,53 +108,50 @@ class H02Decoder(BaseProtocolDecoder):
     #  Command Registry                                                   #
     # ================================================================== #
     COMMAND_REGISTRY = {
-        'reboot': {
-            'description': 'Reboot the device',
-            'example': 'reboot',
-            'requires_params': False,
-            '_cmd': 'D1',
-        },
         'request_position': {
-            'description': 'Request an immediate position update',
+            'label': 'Request location (CR firmware)',
+            'description': 'Request a location using the CR command documented for HuaSunTeK-compatible H02 firmware.',
             'example': 'request_position',
             'requires_params': False,
-            '_cmd': 'R0',
+            '_cmd': 'CR',
+        },
+        'get_info': {
+            'label': 'Read device settings (INFO firmware)',
+            'description': 'Query settings on H02 firmware supporting INFO. Does not change settings.',
+            'example': 'get_info',
+            'requires_params': False,
+            '_cmd': 'INFO',
         },
         'set_interval': {
-            'description': 'Set GPS reporting interval (seconds)',
-            'example': 'set_interval 30',
+            'label': 'Set reporting interval',
+            'description': 'Set the upload interval in seconds. Select the command format confirmed for your model/firmware; V1/V8 reports alone do not identify it.',
+            'example': 'set_interval',
             'requires_params': True,
-            '_cmd': None,   # built dynamically
+            'fields': [
+                {'key': 'format', 'label': 'Firmware command format', 'type': 'select', 'required': True,
+                 'default': '', 'options': [
+                     {'value': '', 'label': 'Select the confirmed firmware format'},
+                     {'value': 's71', 'label': 'H02 — S71'},
+                     {'value': 'd1', 'label': 'Alternate H02 — D1'},
+                     {'value': 'xt', 'label': 'HuaSunTeK H02 — moving interval (XT)'},
+                     {'value': 'nxt', 'label': 'HuaSunTeK H02 — stopped interval (NXT)'},
+                 ]},
+                {'key': 'interval', 'label': 'Interval (seconds)', 'type': 'number',
+                 'required': True, 'default': 30, 'min': 5, 'max': 7200, 'step': 1,
+                 'help_text': '5–3600 seconds; stopped NXT interval: 10–7200 seconds. Sleeping trackers receive commands after reconnecting.'},
+            ],
         },
-        'set_apn': {
-            'description': 'Set the GPRS APN',
-            'example': 'set_apn internet',
-            'requires_params': True,
-            '_cmd': None,
-        },
-        'arm': {
-            'description': 'Arm the device / enable alarm',
-            'example': 'arm',
+        'reboot': {
+            'label': 'Restart device (CQ firmware)',
+            'description': 'Restart H02 firmware supporting CQ. Tracking pauses while the device reconnects.',
+            'example': 'reboot',
             'requires_params': False,
-            '_cmd': 'SCF,0,1',
-        },
-        'disarm': {
-            'description': 'Disarm the device / disable alarm',
-            'example': 'disarm',
-            'requires_params': False,
-            '_cmd': 'SCF,0,0',
-        },
-        'set_output': {
-            'description': 'Set digital output / relay. params: state=0|1',
-            'example': 'set_output 1',
-            'requires_params': True,
-            '_cmd': None,
+            '_cmd': 'CQ',
         },
         'custom': {
-            'description': 'Send a raw H02 command string, e.g. "R1" or "S20,0030"',
-            'example': 'R1',
+            'description': 'Send an ASCII H02 command body for confirmed firmware, without *HQ, device ID, or # framing.',
+            'example': 'INFO',
             'requires_params': True,
-            '_cmd': None,
         },
     }
 
@@ -465,57 +463,53 @@ class H02Decoder(BaseProtocolDecoder):
     # ================================================================== #
 
     async def encode_command(self, command_type: str, params: Dict[str, Any]) -> bytes:
-        if not params:
-            params = {}
-
-        # H02 embeds the IMEI in the command frame itself, so it must be
-        # passed in params by the caller (pulled from the device session).
-        imei = params.get('imei', '').strip()
-        if not imei:
-            logger.warning("H02: encode_command called without 'imei' in params")
-            return b''
+        params = dict(params or {})
+        imei = str(params.get('imei', '')).strip()
+        if not re.fullmatch(r'[0-9]{1,20}', imei):
+            raise ValueError('A numeric tracker ID is required')
 
         cmd_key = command_type.lower()
-
-        # ── Custom raw command string ──────────────────────────────
         if cmd_key == 'custom':
-            raw = params.get('payload', '').strip()
+            raw = str(params.get('payload') or '').strip()
             if not raw:
-                return b''
+                raise ValueError('Enter an H02 command body')
             return self._frame(imei, raw)
 
-        # ── set_interval ───────────────────────────────────────────
+        # The form submits fields as JSON; queued commands already have a dict.
+        payload = params.get('payload')
+        if isinstance(payload, str) and payload.lstrip().startswith('{'):
+            fields = json.loads(payload)
+            if not isinstance(fields, dict):
+                raise ValueError('Command fields must be an object')
+            params.update(fields)
+
         if cmd_key == 'set_interval':
-            try:
-                interval = int(params.get('interval', params.get('payload', 30)))
-            except (ValueError, TypeError):
-                interval = 30
-            return self._frame(imei, f'S20,{interval:04d}')
+            command_format = params.get('format')
+            if command_format not in ('s71', 'd1', 'xt', 'nxt'):
+                raise ValueError('Select the command format confirmed for this firmware')
+            value = params.get('interval')
+            if isinstance(value, bool) or not re.fullmatch(r'[0-9]{1,5}', str(value)):
+                raise ValueError('Interval must be a whole number of seconds')
+            interval = int(value)
+            minimum, maximum = (10, 7200) if command_format == 'nxt' else (5, 3600)
+            if not minimum <= interval <= maximum:
+                raise ValueError(f'Interval must be between {minimum} and {maximum} seconds')
+            timestamp = datetime.now(timezone.utc).strftime('%H%M%S')
+            if command_format == 's71':
+                return self._frame(imei, f'S71,{timestamp},22,{interval}')
+            if command_format == 'd1':
+                return self._frame(imei, f'D1,{timestamp},{interval}')
+            return self._frame(imei, f'{command_format.upper()},{interval}')
 
-        # ── set_apn ────────────────────────────────────────────────
-        if cmd_key == 'set_apn':
-            apn = str(params.get('apn', params.get('payload', 'internet'))).strip()
-            return self._frame(imei, f'S1,{apn}')
-
-        # ── set_output (relay control) ─────────────────────────────
-        if cmd_key == 'set_output':
-            try:
-                state = int(params.get('state', params.get('payload', 0)))
-            except (ValueError, TypeError):
-                state = 0
-            # S36 = cut engine/output ON, S37 = restore/output OFF
-            return self._frame(imei, 'S36' if state else 'S37')
-
-        # ── Registry-based static commands ─────────────────────────
-        cmd_info = self.COMMAND_REGISTRY.get(cmd_key)
-        if cmd_info and cmd_info.get('_cmd'):
-            return self._frame(imei, cmd_info['_cmd'])
-
-        logger.warning(f"H02: Unknown or unimplemented command: {command_type!r}")
-        return b''
+        info = self.COMMAND_REGISTRY.get(cmd_key, {})
+        if info.get('_cmd'):
+            return self._frame(imei, info['_cmd'])
+        raise ValueError(f'No verified H02 preset for {command_type!r}; use a confirmed custom command')
 
     def _frame(self, imei: str, cmd: str) -> bytes:
         """Build a complete *HQ,<imei>,<cmd># message."""
+        if not cmd.isascii() or any(ord(c) < 32 or ord(c) > 126 or c in '*#' for c in cmd):
+            raise ValueError('Use one printable ASCII command body without packet framing')
         return f'*HQ,{imei},{cmd}#\r\n'.encode('ascii')
 
     # ================================================================== #
@@ -528,6 +522,8 @@ class H02Decoder(BaseProtocolDecoder):
     def get_command_info(self, command_type: str) -> Dict[str, Any]:
         info = self.COMMAND_REGISTRY.get(command_type.lower(), {})
         return {
+            'label':           info.get('label', command_type.replace('_', ' ').title()),
+            'fields':          info.get('fields', []),
             'description':     info.get('description', 'Unknown command'),
             'example':         info.get('example', ''),
             'requires_params': info.get('requires_params', False),

@@ -167,15 +167,20 @@ async function _refreshNavigationGeofenceAvailability() {
 
 // ── Load & Render ─────────────────────────────────────────────────────────────
 async function reloadGeofences() {
+    let loaded = true;
     try {
         const res = await apiFetch(`${API_BASE}/geofences`);
         if (!res.ok) throw new Error('Failed to fetch geofences');
-        _geofences = await res.json();
+        const data = await res.json();
+        if (!Array.isArray(data)) throw new Error('Invalid geofence response');
+        _geofences = data;
     } catch (e) {
         console.error('Geofences load error:', e);
         _geofences = [];
+        loaded = false;
     }
     _renderAll();
+    return loaded;
 }
 
 function _renderAll() {
@@ -184,12 +189,14 @@ function _renderAll() {
     const currentUserId = parseInt(localStorage.getItem('user_id'), 10);
     _geofences.forEach(gf => {
         if (!gf.coordinates || gf.coordinates.length === 0) return;
-        if (_canAssignOwner() && !_showAllUsersGeofences && gf.user_id !== currentUserId) return;
+        if (deviceGeofenceFilter && !deviceGeofenceMatches(gf, deviceGeofenceFilter.id)) return;
+        if (!deviceGeofenceFilter && _canAssignOwner() && !_showAllUsersGeofences && gf.user_id !== currentUserId) return;
         _addLayerToMap(gf);
     });
 }
 
 function toggleAllUsersGeofences() {
+    if (deviceGeofenceFilter) clearDeviceGeofenceFilter();
     _showAllUsersGeofences = !_showAllUsersGeofences;
 
     const btn = document.getElementById('geofenceAllUsersToggleBtn');
@@ -263,8 +270,8 @@ function _addLayerToMap(gf) {
     // Label tooltip
     const ownerAvatar = gf.owner_avatar_url || 'https://www.gravatar.com/avatar/?d=wavatar';
     const tooltipContent = (_canAssignOwner() && gf.owner_username)
-        ? `${gf.name}<br><span style="font-size:0.8em;opacity:0.85;display:inline-flex;align-items:center;gap:4px;"><img src="${ownerAvatar}" alt="" style="width:12px;height:12px;border-radius:50%;object-fit:cover;vertical-align:middle;" onerror="this.src='https://www.gravatar.com/avatar/?d=wavatar'"><span>${_esc(gf.owner_username)}</span></span>`
-        : gf.name;
+        ? `${_esc(gf.name)}<br><span style="font-size:0.8em;opacity:0.85;display:inline-flex;align-items:center;gap:4px;"><img src="${ownerAvatar}" alt="" style="width:12px;height:12px;border-radius:50%;object-fit:cover;vertical-align:middle;" onerror="this.src='https://www.gravatar.com/avatar/?d=wavatar'"><span>${_esc(gf.owner_username)}</span></span>`
+        : _esc(gf.name);
     layer.bindTooltip(tooltipContent, {
         permanent: false,
         direction: 'center',

@@ -480,7 +480,12 @@ async def command_callback(imei: str, writer) -> None:
                         params = {"payload": command.payload}
                 except (json.JSONDecodeError, ValueError):
                     params = {"payload": command.payload}
-            command_bytes = await decoder.encode_command(command.command_type, params)
+            params['imei'] = device.imei
+            try:
+                command_bytes = await decoder.encode_command(command.command_type, params)
+            except (ValueError, TypeError) as exc:
+                logger.warning("Invalid queued command %s: %s", command.id, exc)
+                continue
             if not command_bytes:
                 continue
             try:

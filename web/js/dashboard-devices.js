@@ -214,6 +214,8 @@ window.updateSearchAndSortVisibility = updateSearchAndSortVisibility;
 
 // Render Device List
 function renderDeviceList() {
+    if (typeof closeDeviceContextMenu === 'function') closeDeviceContextMenu();
+    if (typeof cancelDeviceLongPress === 'function') cancelDeviceLongPress();
     updateSearchAndSortVisibility();
 
     // Clear search when re-rendering (optional, but good UX)
@@ -236,6 +238,7 @@ function renderDeviceList() {
         card.id = `device-card-${device.id}`; // Add ID for easier updates
         card.title = device.name || '';
         card.onclick = () => selectDevice(device.id);
+        setupDeviceCardMenu(card, device);
 
         const vehicleIcon = (VEHICLE_ICONS[device?.vehicle_type] || VEHICLE_ICONS['other']).emoji;
 
@@ -300,6 +303,9 @@ function getDeviceCardContent(device, icon) {
                 ${companyChip}
             </div>
             <div class="device-meta">
+                <button type="button" class="device-menu-trigger" aria-label="Actions for ${_esc(device.name)}"
+                    aria-haspopup="menu" aria-expanded="false" title="Device actions (or right-click / long press)"
+                    onclick="openDeviceContextMenu(event, ${device.id})"><i class="mdi mdi-dots-vertical" aria-hidden="true"></i></button>
                 ${ignBadge}
                 <span class="device-status ${vs.cls}" id="status-${device.id}"
                       title="${statusTooltip}">${vs.label}</span>
@@ -409,7 +415,7 @@ async function selectDevice(deviceId, { zoom = true } = {}) {
     }
 
     const device = devices.find(d => d.id === deviceId);
-    if (!device?.last_latitude || !device?.last_longitude) {
+    if (!deviceMenuPosition(device)) {
         map.closePopup();
         const icon = (VEHICLE_ICONS[device?.vehicle_type] || VEHICLE_ICONS['other']).emoji;
         showAlert({ title: `${icon} ${device?.name || 'Device'}`, message: 'No position data yet.', type: 'info' });
